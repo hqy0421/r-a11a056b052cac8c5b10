@@ -1,10 +1,10 @@
-import { LIMITS } from "../intake/envelope.js";
+import { LIMITS, localKey, record, validKey } from "../intake/envelope.js";
 
 function pathKey(slots) {
   return ["root", ...slots.map(slot => slot + 1)].join(".");
 }
 
-function visitRecord(target, slots, chain, parent) {
+function visitRecord(target, slots, chain, parent, local) {
   return {
     key: pathKey(slots),
     target,
@@ -12,6 +12,7 @@ function visitRecord(target, slots, chain, parent) {
     depth: slots.length,
     slots,
     chain: [...chain, target],
+    local,
     kind: null,
     position: null,
     status: "open",
@@ -24,6 +25,25 @@ function reject(visit, code, detail) {
   visit.reasons.push({ code, detail: String(detail ?? "") });
 }
 
+function registerOf(row) {
+  if (!record(row?.register)) {
+    return null;
+  }
+  const entries = Object.entries(row.register)
+    .filter(([number, target]) => validKey(number) && validKey(target));
+  return entries.length ? Object.fromEntries(entries) : null;
+}
+
+function resolveLocal(scopes, number) {
+  for (let slot = scopes.length - 1; slot >= 0; slot -= 1) {
+    const register = scopes[slot];
+    if (Object.hasOwn(register, number)) {
+      return register[number];
+    }
+  }
+  return null;
+}
+
 export function traceRoot(catalog, rootId, holds) {
   const root = catalog.root(rootId);
   const visits = [];
@@ -31,13 +51,25 @@ export function traceRoot(catalog, rootId, holds) {
     target: root.entry,
     slots: [],
     chain: [],
-    parent: null
+    parent: null,
+    scopes: []
   }];
   let truncated = false;
   while (stack.length) {
     const next = stack.pop();
-    const { target, slots, chain, parent } = next;
-    const visit = visitRecord(target, slots, chain, parent);
+    const { slots, chain, parent, scopes } = next;
+    let target = next.target;
+    let local = null;
+    let resolved = null;
+    const number = localKey(target);
+    if (number !== null) {
+      local = number;
+      resolved = resolveLocal(scopes, number);
+      if (resolved !== null) {
+        target = resolved;
+      }
+    }
+    const visit = visitRecord(target, slots, chain, parent, local);
     visits.push(visit);
     if (visits.length > LIMITS.steps) {
       reject(visit, "trace-limit", LIMITS.steps);
@@ -46,6 +78,10 @@ export function traceRoot(catalog, rootId, holds) {
     }
     if (slots.length > LIMITS.depth) {
       reject(visit, "depth-limit", LIMITS.depth);
+      continue;
+    }
+    if (number !== null && resolved === null) {
+      reject(visit, "local-missing", number);
       continue;
     }
     if (chain.includes(target)) {
@@ -74,12 +110,15 @@ export function traceRoot(catalog, rootId, holds) {
       continue;
     }
     visit.status = "index";
+    const register = registerOf(row);
+    const childScopes = register ? [...scopes, register] : scopes;
     for (let slot = row.items.length - 1; slot >= 0; slot -= 1) {
       stack.push({
         target: row.items[slot],
         slots: [...slots, slot],
         chain: visit.chain,
-        parent: visit.key
+        parent: visit.key,
+        scopes: childScopes
       });
     }
   }

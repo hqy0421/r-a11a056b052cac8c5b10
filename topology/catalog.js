@@ -1,5 +1,5 @@
 import { indexRows, inspectEntry } from "../intake/inspect.js";
-import { parseShipment, validKey } from "../intake/envelope.js";
+import { localKey, parseShipment, record, validKey } from "../intake/envelope.js";
 
 export class Catalog {
   constructor(text) {
@@ -15,16 +15,33 @@ export class Catalog {
   }
 
   buildReferences() {
+    const registrations = new Map();
+    for (const row of this.shipment.entries) {
+      if (row?.kind !== "index" || !record(row.register)) {
+        continue;
+      }
+      for (const [number, target] of Object.entries(row.register)) {
+        if (!validKey(number) || !validKey(target)) {
+          continue;
+        }
+        const group = registrations.get(number) ?? new Set();
+        group.add(target);
+        registrations.set(number, group);
+      }
+    }
     for (const check of this.inspections) {
       const row = this.shipment.entries[check.position];
       if (check.kind === "index" && Array.isArray(row.items)) {
         for (const [slot, target] of row.items.entries()) {
-          if (!validKey(target)) {
-            continue;
+          const number = localKey(target);
+          const links = validKey(target) ? [{ id: target, local: null }]
+            : number === null ? []
+            : [...(registrations.get(number) ?? [])].map(id => ({ id, local: number }));
+          for (const { id, local } of links) {
+            const uses = this.incoming.get(id) ?? [];
+            uses.push({ position: check.position, owner: check.id, slot, local });
+            this.incoming.set(id, uses);
           }
-          const uses = this.incoming.get(target) ?? [];
-          uses.push({ position: check.position, owner: check.id, slot });
-          this.incoming.set(target, uses);
         }
       }
       if (validKey(row?.payload)) {

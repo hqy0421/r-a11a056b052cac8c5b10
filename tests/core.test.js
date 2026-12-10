@@ -10,12 +10,16 @@ import { ReceivingDesk } from "../workbench/desk.js";
 import { traceWindow } from "../review/reader.js";
 
 const example = readFileSync(new URL("../samples/lakeside.json", import.meta.url), "utf8");
+const twins = readFileSync(new URL("../samples/twin-boards.json", import.meta.url), "utf8");
 const newDocument = () => JSON.parse(example);
+const newTwins = () => JSON.parse(twins);
 const open = (document = newDocument()) => {
   const desk = new ReceivingDesk(() => new Date("2026-12-08T12:00:00Z"));
   desk.open(JSON.stringify(document));
   return desk;
 };
+const openTwins = (document = newTwins()) => open(document);
+const visitAt = (trace, key) => trace.visits.find(visit => visit.key === key);
 
 test("sample independently clears two doors and isolates two reasons", () => {
   const desk = open();
@@ -189,4 +193,121 @@ test("work queue supports paging, search and a distinct payload disposition", ()
   desk.inventory.set("term", "draft byte-mismatch");
   assert.deepEqual(desk.inventory.result(desk.queue).items.map(row => row.id), ["wrong-size"]);
   assert.equal(desk.packing().find(row => row.name === "unclaimed-copy").disposition, "unclaimed");
+});
+
+test("a shared template slot resolves to each board's own registered notes", () => {
+  const desk = openTwins();
+  assert.equal(desk.summary().readyCount, 2);
+  const east = desk.review.roots.get("east").trace;
+  const west = desk.review.roots.get("west").trace;
+  assert.equal(visitAt(east, "root.1.1").target, "east-notes");
+  assert.equal(visitAt(east, "root.1.1").local, "notes");
+  assert.equal(visitAt(west, "root.1.1").target, "west-notes");
+  assert.equal(visitAt(west, "root.1.1").local, "notes");
+  assert.equal(east.visits.some(visit => visit.target === "west-notes"), false);
+  assert.equal(west.visits.some(visit => visit.target === "east-notes"), false);
+  assert.equal(visitAt(east, "root.1.2").target, "signal-tile");
+});
+
+test("an inner sub-board's registration shadows the outer one only inside it", () => {
+  const desk = openTwins();
+  const east = desk.review.roots.get("east").trace;
+  assert.equal(visitAt(east, "root.2.1").target, "east-wing-notes");
+  assert.equal(visitAt(east, "root.2.1").local, "notes");
+  assert.equal(visitAt(east, "root.1.1").target, "east-notes");
+  assert.equal(desk.review.roots.get("east").closure.ready, true);
+});
+
+test("packing both boards stores the template once and each board reads its own notes", () => {
+  const desk = openTwins();
+  desk.select("east", true);
+  desk.select("west", true);
+  const raw = JSON.parse(desk.dispatch());
+  assert.deepEqual(raw.bundle.entries.filter(row => row.id === "shared-sequence").length, 1);
+  assert.deepEqual(raw.manifest.entries, raw.bundle.entries.map(row => row.id));
+  for (const id of ["east-notes", "west-notes", "east-wing-notes"]) {
+    assert.ok(raw.manifest.entries.includes(id), id + " is delivered");
+  }
+  assert.deepEqual(desk.handover().summary.roots.map(root => root.id), ["east", "west"]);
+  const reader = desk.receiptReader;
+  reader.go("east", "root.1.1");
+  assert.equal(reader.open().id, "east-notes");
+  assert.equal(reader.open().page.lines[0], "East landing board");
+  reader.go("west", "root.1.1");
+  assert.equal(reader.open().id, "west-notes");
+  assert.equal(reader.open().page.lines[0], "West landing board");
+  reader.go("east", "root.2.1");
+  assert.equal(reader.open().id, "east-wing-notes");
+});
+
+test("a duplicated registration in the nearest board blocks only the reads through it", () => {
+  const data = newTwins();
+  data.entries.push(structuredClone(data.entries.find(row => row.id === "east-wing-notes")));
+  const desk = openTwins(data);
+  const east = desk.review.roots.get("east");
+  assert.equal(east.closure.ready, false);
+  const blocked = visitAt(east.trace, "root.2.1");
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.target, "east-wing-notes");
+  assert.equal(blocked.local, "notes");
+  assert.deepEqual(blocked.reasons.map(reason => reason.code), ["ambiguous-link"]);
+  const outer = visitAt(east.trace, "root.1.1");
+  assert.equal(outer.status, "leaf");
+  assert.equal(outer.target, "east-notes");
+  assert.equal(desk.review.roots.get("west").closure.ready, true);
+  desk.select("east", true);
+  desk.select("west", true);
+  const plan = desk.plan();
+  assert.equal(plan.ready, false);
+  assert.deepEqual(plan.refused, [
+    { root: "east", key: "root.2.1", target: "east-wing-notes", code: "ambiguous-link" }
+  ]);
+});
+
+test("an unregistered local number blocks only the positions that reference it", () => {
+  const data = newTwins();
+  delete data.entries.find(row => row.id === "west-board").register;
+  const desk = openTwins(data);
+  const west = desk.review.roots.get("west");
+  assert.equal(west.closure.ready, false);
+  const blocked = visitAt(west.trace, "root.1.1");
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.target, "=notes");
+  assert.equal(blocked.local, "notes");
+  assert.deepEqual(blocked.reasons.map(reason => reason.code), ["local-missing"]);
+  assert.equal(visitAt(west.trace, "root.1.2").status, "leaf");
+  assert.equal(desk.review.roots.get("east").closure.ready, true);
+  assert.equal(desk.incidents().find(item => item.code === "local-missing").target, "=notes");
+});
+
+test("registers and local references are validated at intake", () => {
+  const data = newTwins();
+  const shared = data.entries.find(row => row.id === "shared-sequence");
+  shared.items = ["=!", "east-notes", 7];
+  shared.register = "notes";
+  const catalog = new Catalog(JSON.stringify(data));
+  assert.deepEqual(catalog.inspections[2].issues.map(item => item.code),
+    ["index-target", "index-target", "register-shape"]);
+  const again = newTwins();
+  const board = again.entries.find(row => row.id === "east-board");
+  board.register = { "Bad Key": "east-notes", notes: "=other" };
+  again.entries.find(row => row.id === "east-notes").register = {};
+  const next = new Catalog(JSON.stringify(again));
+  assert.deepEqual(next.inspections[0].issues.map(item => item.code),
+    ["register-key", "register-target"]);
+  assert.deepEqual(next.inspections[4].issues.map(item => item.code), ["entry-field"]);
+});
+
+test("local references list every registered candidate as incoming material", () => {
+  const desk = openTwins();
+  const expected = [
+    ["shared-sequence", 0, "notes"],
+    ["east-wing", 0, "notes"]
+  ];
+  for (const id of ["east-notes", "west-notes", "east-wing-notes"]) {
+    assert.deepEqual(desk.catalog.owners(id).incoming.map(use => [use.owner, use.slot, use.local]),
+      expected, id);
+  }
+  assert.deepEqual(desk.catalog.owners("signal-tile").incoming.map(use => [use.owner, use.slot, use.local]),
+    [["shared-sequence", 1, null]]);
 });

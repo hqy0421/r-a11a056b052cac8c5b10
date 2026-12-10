@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { runCli } from "../workbench/cli.js";
 
 const sample = fileURLToPath(new URL("../samples/lakeside.json", import.meta.url));
+const twinBoards = fileURLToPath(new URL("../samples/twin-boards.json", import.meta.url));
 const base = fileURLToPath(new URL("../.cache", import.meta.url));
 
 test("CLI inspection and traces report the state of each real front door", async () => {
@@ -17,6 +18,31 @@ test("CLI inspection and traces report the state of each real front door", async
   assert.equal(trace.code, 2);
   assert.deepEqual(trace.document.visits.filter(visit => visit.status === "blocked").map(visit => visit.key),
     ["root.2", "root.3"]);
+});
+
+test("CLI packs two boards sharing one template and the delivery re-verifies by position", async () => {
+  await mkdir(base, { recursive: true });
+  const folder = await mkdtemp(join(base, "twins-"));
+  const output = join(folder, "twins.json");
+  try {
+    const trace = await runCli(["trace", twinBoards, "west"]);
+    assert.equal(trace.code, 0);
+    const notes = trace.document.visits.find(visit => visit.key === "root.1.1");
+    assert.equal(notes.target, "west-notes");
+    assert.equal(notes.local, "notes");
+    const packed = await runCli(["pack", twinBoards, output, "east", "west"]);
+    assert.equal(packed.code, 0);
+    assert.deepEqual(packed.document.roots.map(root => root.id), ["east", "west"]);
+    const read = await runCli(["verify", output, twinBoards]);
+    assert.equal(read.code, 0);
+    assert.deepEqual(read.document.comparison.roots, [
+      { id: "east", state: "matches", changed: [] },
+      { id: "west", state: "matches", changed: [] }
+    ]);
+  } finally {
+    assert.ok(resolve(folder).startsWith(resolve(base) + sep));
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("CLI stops blocked packing, verifies a real file and protects an existing destination", async () => {

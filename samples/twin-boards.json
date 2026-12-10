@@ -1,0 +1,145 @@
+{
+  "format": "assetgate/1",
+  "name": "Twin ferry boards",
+  "roots": [
+    {
+      "id": "east",
+      "title": "East landing board",
+      "entry": "east-board"
+    },
+    {
+      "id": "west",
+      "title": "West landing board",
+      "entry": "west-board"
+    }
+  ],
+  "entries": [
+    {
+      "id": "east-board",
+      "title": "East landing sequence",
+      "kind": "index",
+      "items": [
+        "shared-sequence",
+        "east-wing"
+      ],
+      "register": {
+        "notes": "east-notes"
+      }
+    },
+    {
+      "id": "west-board",
+      "title": "West landing sequence",
+      "kind": "index",
+      "items": [
+        "shared-sequence"
+      ],
+      "register": {
+        "notes": "west-notes"
+      }
+    },
+    {
+      "id": "shared-sequence",
+      "title": "Shared board template",
+      "kind": "index",
+      "items": [
+        "=notes",
+        "signal-tile"
+      ]
+    },
+    {
+      "id": "east-wing",
+      "title": "East charter wing",
+      "kind": "index",
+      "items": [
+        "=notes",
+        "wing-notice"
+      ],
+      "register": {
+        "notes": "east-wing-notes"
+      }
+    },
+    {
+      "id": "east-notes",
+      "title": "East landing notes",
+      "kind": "text",
+      "payload": "east-notes-copy",
+      "bytes": 87
+    },
+    {
+      "id": "west-notes",
+      "title": "West landing notes",
+      "kind": "text",
+      "payload": "west-notes-copy",
+      "bytes": 50
+    },
+    {
+      "id": "east-wing-notes",
+      "title": "East wing notes",
+      "kind": "text",
+      "payload": "wing-notes-copy",
+      "bytes": 43
+    },
+    {
+      "id": "wing-notice",
+      "title": "Wing gate notice",
+      "kind": "text",
+      "payload": "wing-notice-copy",
+      "bytes": 40
+    },
+    {
+      "id": "signal-tile",
+      "title": "Shared signal tile",
+      "kind": "image",
+      "payload": "signal-pixels",
+      "bytes": 16
+    }
+  ],
+  "payloads": [
+    {
+      "name": "east-notes-copy",
+      "encoding": "utf8",
+      "value": "East landing board\nFerries berth on the east side.\n本层说明以东岸登记为准。"
+    },
+    {
+      "name": "west-notes-copy",
+      "encoding": "utf8",
+      "value": "West landing board\nFerries berth on the west side."
+    },
+    {
+      "name": "wing-notes-copy",
+      "encoding": "utf8",
+      "value": "East wing\nCharter boats use the inner wing."
+    },
+    {
+      "name": "wing-notice-copy",
+      "encoding": "utf8",
+      "value": "Wing gate\nMind the gap at the wing gate."
+    },
+    {
+      "name": "signal-pixels",
+      "encoding": "raster",
+      "value": {
+        "width": 2,
+        "height": 2,
+        "palette": [
+          "#1d4ed8",
+          "#f8fafc"
+        ],
+        "rows": [
+          [
+            [
+              0,
+              2
+            ]
+          ],
+          [
+            [
+              1,
+              2
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

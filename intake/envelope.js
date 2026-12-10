@@ -30,6 +30,14 @@ export function validKey(value) {
   return typeof value === "string" && /^[a-z][a-z0-9._-]{0,47}$/u.test(value);
 }
 
+export function localKey(value) {
+  if (typeof value !== "string" || !value.startsWith("=")) {
+    return null;
+  }
+  const number = value.slice(1);
+  return validKey(number) ? number : null;
+}
+
 export function validLabel(value) {
   return typeof value === "string" &&
     value.length <= LIMITS.label &&

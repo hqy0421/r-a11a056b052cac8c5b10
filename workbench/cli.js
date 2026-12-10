@@ -59,6 +59,7 @@ function traceReport(desk, id) {
       key: visit.key,
       parent: visit.parent,
       target: visit.target,
+      local: visit.local,
       status: visit.status,
       reasons: visit.reasons
     }))

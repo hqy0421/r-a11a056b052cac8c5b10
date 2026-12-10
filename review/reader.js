@@ -8,6 +8,7 @@ export function readPosition(catalog, assessment, key, page = 0) {
   const common = {
     key: visit.key,
     id: visit.target,
+    local: visit.local,
     path: visit.chain,
     branch,
     root: assessment.trace.root.id

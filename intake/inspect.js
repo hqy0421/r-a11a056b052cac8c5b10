@@ -1,4 +1,4 @@
-import { fieldsOutside, LIMITS, record, validKey, validLabel } from "./envelope.js";
+import { fieldsOutside, LIMITS, localKey, record, validKey, validLabel } from "./envelope.js";
 import { rasterInspection } from "./raster.js";
 import { textInspection } from "./text.js";
 
@@ -23,11 +23,29 @@ export function issue(code, field, detail = "") {
 function inspectIndex(row, issues) {
   if (!Array.isArray(row.items) || !row.items.length || row.items.length > LIMITS.links) {
     issues.push(issue("index-count", "items"));
+  } else {
+    for (const [position, id] of row.items.entries()) {
+      if (!validKey(id) && localKey(id) === null) {
+        issues.push(issue("index-target", "items", position + 1));
+      }
+    }
+  }
+  if (row.register === undefined) {
     return;
   }
-  for (const [position, id] of row.items.entries()) {
-    if (!validKey(id)) {
-      issues.push(issue("index-target", "items", position + 1));
+  if (!record(row.register)) {
+    issues.push(issue("register-shape", "register"));
+    return;
+  }
+  const numbers = Object.keys(row.register);
+  if (numbers.length > LIMITS.links) {
+    issues.push(issue("register-count", "register"));
+  }
+  for (const number of numbers) {
+    if (!validKey(number)) {
+      issues.push(issue("register-key", "register", number));
+    } else if (!validKey(row.register[number])) {
+      issues.push(issue("register-target", "register", number));
     }
   }
 }
@@ -98,7 +116,7 @@ export function inspectEntry(shipment, position, entryIndex, payloadIndex) {
   }
   const allowed = ["id", "title", "kind"];
   if (row.kind === "index") {
-    allowed.push("items");
+    allowed.push("items", "register");
   } else {
     allowed.push("payload", "bytes");
   }
